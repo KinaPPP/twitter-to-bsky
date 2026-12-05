@@ -97,6 +97,7 @@ All three platforms are posted in **parallel** for maximum speed.
 
 | Version | Changes |
 |---------|---------|
+| v0.27.9 | Fix: URL of a cancelled quote (quote preview removed from the composer) was still appended to the next unrelated crosspost. The saved quote URL is now discarded unless the quoted tweet's preview is still shown in the composer. |
 | v0.27.8 | Revert the Threads-only newline tweak from v0.27.7 (no effect). Threads ignores blank lines by design, even for posts made in the Threads app. |
 | v0.27.7 | Threads: blank lines were displayed one newline short (blank line disappeared), so one extra newline is added to blank-line runs when sending to Threads. |
 | v0.27.6 | Match Twitter's posted result for blank lines: read the draft per Draft.js block, then collapse runs of 2+ blank lines into one (Twitter itself does this on posting), so Bluesky/Threads/Mastodon look the same as the tweet. |

@@ -986,7 +986,7 @@
                        .filter(i => i.src.startsWith('blob:'));
 
     // 引用ツイートURLを末尾に追記（引用RTの場合のみ）
-    const quotedUrl = getQuotedTweetUrl();
+    const quotedUrl = getQuotedTweetUrl(root);
     if (quotedUrl) {
       text = text ? `${text}\n\n${quotedUrl}` : quotedUrl;
       console.log('[Crosspost] 引用ツイートURL検出:', quotedUrl);
@@ -1215,15 +1215,32 @@
   // ----------------------------------------------------------------
   // 引用RT時に保存しておいたURL（引用ボタンクリック時にセット）
   let _pendingQuoteUrl = null;
+  let _pendingQuoteMark = null;       // 引用元ツイートの目印（投稿者ハンドル・本文冒頭）
   let _lastRetweetBtnTweetUrl = null; // RTボタンを押した時点で確定したURL
+  let _lastRetweetBtnMark = null;
 
-  const getQuotedTweetUrl = () => {
-    if (_pendingQuoteUrl) {
-      const url = _pendingQuoteUrl;
-      _pendingQuoteUrl = null;
-      return url;
+  // 引用URLを返す（1回使ったら破棄）。
+  // 引用を取りやめて入力欄の引用プレビューを消した場合に、古いURLが無関係な投稿へ付かないよう
+  // 入力欄(dialog)内に引用元の目印が今も表示されているか確認してから返す
+  const getQuotedTweetUrl = (root) => {
+    if (!_pendingQuoteUrl) return null;
+    const url  = _pendingQuoteUrl;
+    const mark = _pendingQuoteMark;
+    _pendingQuoteUrl  = null;
+    _pendingQuoteMark = null;
+
+    const isDialog = root?.getAttribute?.('role') === 'dialog';
+    if (!isDialog || !mark) {
+      console.log('[Crosspost] 引用URLを破棄（引用の入力欄ではありません）');
+      return null;
     }
-    return null;
+    const body = root.innerText || '';
+    const stillQuoted = mark.text ? body.includes(mark.text) : body.includes('@' + mark.handle);
+    if (!stillQuoted) {
+      console.log('[Crosspost] 引用URLを破棄（引用プレビューが見つかりません）');
+      return null;
+    }
+    return url;
   };
 
   // ① RTボタンクリック時: 所属ツイートのURLを一時保存
@@ -1240,6 +1257,9 @@
           const m = (a.getAttribute('href') || '').match(/^\/([^\/]+)\/status\/(\d+)/);
           if (m) {
             _lastRetweetBtnTweetUrl = `https://x.com/${m[1]}/status/${m[2]}`;
+            const firstLine = (tweetEl.querySelector('[data-testid="tweetText"]')?.innerText || '')
+              .split('\n')[0].trim().slice(0, 20);
+            _lastRetweetBtnMark = { handle: m[1], text: firstLine };
             console.log('[Crosspost] RTボタン: URL一時保存:', _lastRetweetBtnTweetUrl);
             return;
           }
@@ -1256,7 +1276,9 @@
 
     if (_lastRetweetBtnTweetUrl) {
       _pendingQuoteUrl = _lastRetweetBtnTweetUrl;
+      _pendingQuoteMark = _lastRetweetBtnMark;
       _lastRetweetBtnTweetUrl = null;
+      _lastRetweetBtnMark = null;
       console.log('[Crosspost] 引用URL確定:', _pendingQuoteUrl);
     } else {
       console.warn('[Crosspost] 引用URL確定失敗（RTボタンURL未保存）');
@@ -1402,6 +1424,6 @@
   observer.observe(document.body, { childList: true, subtree: true });
   setup();
 
-  console.log('[Crosspost] v0.27.8 loaded ✓');
+  console.log('[Crosspost] v0.27.9 loaded ✓');
 
 })();
