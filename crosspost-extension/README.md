@@ -93,6 +93,12 @@ All three platforms are posted in **parallel** for maximum speed.
 
 ---
 
+## Known limitations
+
+- **Threads ignores blank lines.** Threads does not display empty lines (blank-line gaps between paragraphs), even for posts made in the Threads app itself, so crossposted text appears as consecutive lines there. This is Threads' own behavior and cannot be changed from the extension.
+- **Twitter/X collapses multiple blank lines into one**, so the extension does the same (2+ blank lines become one) to keep Bluesky/Threads/Mastodon looking like the original tweet.
+- Reply composers (the reply dialog and the inline reply box on a post's page) start with the crosspost checkboxes OFF. Turn them on manually if you want a reply to be crossposted as a standalone post.
+
 ## Version history
 
 | Version | Changes |
