@@ -97,6 +97,9 @@ All three platforms are posted in **parallel** for maximum speed.
 
 | Version | Changes |
 |---------|---------|
+| v0.28.2 | Reply composers shown inline on a post's page (new UI) now start with the crosspost checkboxes OFF, like the reply dialog (detected by the reply placeholder). |
+| v0.28.1 | Fix: after crossposting, the checkbox was restored but its pill color was not updated (now fires a change event). |
+| v0.28.0 | Support the redesigned Twitter/X UI (Dec 2026: data-testid removed; composer is now a <form> + <textarea>) while keeping the old UI working. New DOM adapter layer for post button, composer root, text, images, link card, reply mode and quote tweets (quote_tweet_id in URL). |
 | v0.27.9 | Fix: URL of a cancelled quote (quote preview removed from the composer) was still appended to the next unrelated crosspost. The saved quote URL is now discarded unless the quoted tweet's preview is still shown in the composer. |
 | v0.27.8 | Revert the Threads-only newline tweak from v0.27.7 (no effect). Threads ignores blank lines by design, even for posts made in the Threads app. |
 | v0.27.7 | Threads: blank lines were displayed one newline short (blank line disappeared), so one extra newline is added to blank-line runs when sending to Threads. |

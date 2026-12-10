@@ -15,6 +15,65 @@
   'use strict';
 
   const POST_TOOLBAR_SELECTOR = 'div[data-testid="toolBar"]:not(.cross-injected)';
+
+  // ----------------------------------------------------------------
+  //  Twitter/X DOM アダプター
+  //  旧UI: data-testid（tweetButton / toolBar / tweetTextarea_0 …）
+  //  新UI(2026-12〜): data-testid が廃止され、<form> + <textarea> + data-slot="xds-*" の構成
+  //  どちらの画面でも動くよう、部品の探し方をここに集約する
+  // ----------------------------------------------------------------
+  const NEW_UI_BTN_SELECTOR = 'button[data-slot="xds-button"]:not([aria-label])';
+
+  // 投稿ボタン一覧（旧UI＋新UI）
+  const findPostButtons = () => {
+    const list = Array.from(document.querySelectorAll('[data-testid*="tweetButton"]'));
+    document.querySelectorAll('form').forEach(form => {
+      if (!form.querySelector('textarea')) return;
+      // フォーム内で「ラベル（aria-label）が無く、文字が入っている」最後のボタン＝投稿ボタン
+      const cands = Array.from(form.querySelectorAll(NEW_UI_BTN_SELECTOR))
+        .filter(b => (b.innerText || '').trim().length > 0);
+      if (cands.length > 0) list.push(cands[cands.length - 1]);
+    });
+    return list;
+  };
+
+  // キー操作で使う投稿ボタン（フォーカス中のフォーム → ダイアログ内 → 先頭）
+  const findActivePostButton = () => {
+    const all  = findPostButtons();
+    const form = document.activeElement?.closest?.('form');
+    return (form && all.find(b => b.closest('form') === form))
+        || all.find(b => b.closest('div[role="dialog"]'))
+        || all[0] || null;
+  };
+
+  // 投稿エリアの root（ダイアログ → 旧UIのメイン列 → 新UIのフォーム）
+  const findComposerRoot = (el) =>
+    el.closest('div[role="dialog"]')
+    || el.closest('div[data-testid="primaryColumn"]')
+    || el.closest('form');
+
+  // 入力欄（旧UI: Draft.js 編集欄 / 新UI: textarea）
+  const getDraftEditor = (root) =>
+    root?.querySelector('[data-testid="tweetTextarea_0"]') || root?.querySelector('textarea') || null;
+
+  // 入力欄内のリンクカード要素を返す（無ければ null）
+  const findComposerCard = (root) => {
+    const editor = getDraftEditor(root);
+    // 旧UI: 入力欄の祖先コンテナ内の card.wrapper のみ対象（タイムライン上の広告カード等を避ける）
+    if (editor && editor.matches('[data-testid="tweetTextarea_0"]')) {
+      let el = editor.parentElement;
+      for (let i = 0; i < 20 && el; i++) {
+        const found = el.querySelector('[data-testid="card.wrapper"]');
+        if (found) return found;
+        el = el.parentElement;
+      }
+      return null;
+    }
+    // 新UI: カード画像（pbs.twimg.com/card_img）を含むリンクの親要素
+    const img = root?.querySelector('img[src*="card_img"]');
+    const a   = img?.closest('a[href]');
+    return a ? a.parentElement : null;
+  };
   const RE_YOUTUBE = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/i;
   const RE_SPOTIFY = /open\.spotify\.com\/(intl-[a-z]+\/)?(?:track|album|artist|playlist)\/[A-Za-z0-9]+/i;
   const THREADS_MAX_IMAGES = 4;
@@ -853,7 +912,7 @@
         ]);
 
         const oembed      = oembedResp.data || {};
-        const title       = oembed.title       || (root.querySelector('[data-testid="card.wrapper"]')?.innerText.split('\n')[0]) || 'YouTube Video';
+        const title       = oembed.title       || ((findComposerCard(root)?.innerText || '').split('\n')[0]) || 'YouTube Video';
         const description = oembed.author_name  ? `YouTube video by ${oembed.author_name}` : '';
 
         if (thumbResp.base64) {
@@ -872,23 +931,16 @@
         const textUrl = text.match(/https?:\/\/\S+/)?.[0]?.replace(/[)>.,!?]+$/, '');
         // tweetTextarea_0 の祖先コンテナ内の card.wrapper のみを対象にする
         // （タイムライン上の他ツイートや広告カードの誤取得を防ぐ）
-        let card = null;
-        if (textUrl) {
-          const textarea = root.querySelector('[data-testid="tweetTextarea_0"]');
-          if (textarea) {
-            let el = textarea.parentElement;
-            for (let i = 0; i < 20 && el; i++) {
-              const found = el.querySelector('[data-testid="card.wrapper"]');
-              if (found) { card = found; break; }
-              el = el.parentElement;
-            }
-          }
-        }
+        const card = textUrl ? findComposerCard(root) : null;
         if (card) {
           // カードのURL・タイトル・説明・サムネイルを DOM から取得
           const cardLink    = card.querySelector('a[href]');
           const pageUrl     = cardLink?.href || textUrl;
-          const cardTexts   = Array.from(card.querySelectorAll('span')).map(s => s.innerText.trim()).filter(Boolean);
+          let cardTexts     = Array.from(card.querySelectorAll('span')).map(s => s.innerText.trim()).filter(Boolean);
+          // 新UIは span ではなく div 構成のため、行ごとの文字列で代用する
+          if (cardTexts.length === 0) {
+            cardTexts = (card.innerText || '').split('\n').map(t => t.trim()).filter(Boolean);
+          }
           // Twitterカードのspan構造: [ドメイン, タイトル, 説明] or [ドメイン, タイトル]
           // ドメインらしい文字列（.を含む短いテキスト）をスキップして最初の長いテキストをタイトルとする
           const nonDomain   = cardTexts.filter(t => t.length > 30 || (!t.includes('.') && t.length > 5));
@@ -975,15 +1027,22 @@
     // 3つ以上連続する改行（空行2つ以上）を空行1つ（\n\n）に詰める
     const getDraftText = (editor) => {
       if (!editor) return '';
+      // 新UI: 普通の textarea なので値をそのまま使う
+      if (editor.tagName === 'TEXTAREA') {
+        return (editor.value || '').replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n');
+      }
       const blocks = editor.querySelectorAll('[data-block="true"]');
       const raw = blocks.length > 0
         ? Array.from(blocks).map(b => b.textContent).join('\n')
         : (editor.innerText || '');   // 予備: ブロックが見つからない場合
       return raw.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n');
     };
-    let text     = getDraftText(root.querySelector('[data-testid="tweetTextarea_0"]'));
-    const images = Array.from(root.querySelectorAll('[data-testid="attachments"] img'))
-                       .filter(i => i.src.startsWith('blob:'));
+    let text     = getDraftText(getDraftEditor(root));
+    // 添付画像（旧UI: attachments 内 / 新UI: 入力欄内の blob: 画像）
+    const images = Array.from(new Set([
+      ...root.querySelectorAll('[data-testid="attachments"] img'),
+      ...root.querySelectorAll('img[src^="blob:"]'),
+    ])).filter(i => i.src.startsWith('blob:'));
 
     // 引用ツイートURLを末尾に追記（引用RTの場合のみ）
     const quotedUrl = getQuotedTweetUrl(root);
@@ -1046,14 +1105,20 @@
 
       // チェックボックスのリセット
       const succeededPlatforms = new Set(success.map(r => r.platform));
+      // checked を変えるだけだと見た目（ピルの色）が更新されないため、change も発火する
+      const setChecked = (cb, v) => {
+        if (!cb) return;
+        cb.checked = !!v;
+        cb.dispatchEvent(new Event('change'));
+      };
       if (failed.length === 0) {
-        if (bCb) bCb.checked = settings.bsky_crosspost_checked;
-        if (mCb) mCb.checked = settings.mastodon_crosspost_checked;
-        if (tCb) tCb.checked = settings.threads_crosspost_checked;
+        setChecked(bCb, settings.bsky_crosspost_checked);
+        setChecked(mCb, settings.mastodon_crosspost_checked);
+        setChecked(tCb, settings.threads_crosspost_checked);
       } else {
-        if (bCb && succeededPlatforms.has('Bluesky'))  bCb.checked = false;
-        if (mCb && succeededPlatforms.has('Mastodon')) mCb.checked = false;
-        if (tCb && succeededPlatforms.has('Threads'))  tCb.checked = false;
+        if (succeededPlatforms.has('Bluesky'))  setChecked(bCb, false);
+        if (succeededPlatforms.has('Mastodon')) setChecked(mCb, false);
+        if (succeededPlatforms.has('Threads'))  setChecked(tCb, false);
       }
 
       originalBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 999 }));
@@ -1145,9 +1210,9 @@
     if (e.detail === 999) return;
 
     if (e.type === 'keydown' && (e.ctrlKey || e.altKey) && e.key === 'Enter') {
-      const bt = document.querySelector('[data-testid*="tweetButton"]');
+      const bt = findActivePostButton();
       if (bt && !bt.disabled) {
-        const root = bt.closest('div[role="dialog"]') || document.querySelector('div[data-testid="primaryColumn"]');
+        const root = findComposerRoot(bt);
         const any  = root?.querySelector('.cross-bsky-cb')?.checked ||
                      root?.querySelector('.cross-mast-cb')?.checked ||
                      root?.querySelector('.cross-threads-cb')?.checked;
@@ -1161,9 +1226,9 @@
       if (!settings.alt_shortcuts_enabled) return;
 
       // 投稿エリアの root を特定
-      const bt   = document.querySelector('[data-testid*="tweetButton"]');
+      const bt   = findActivePostButton();
       const root = bt
-        ? (bt.closest('div[role="dialog"]') || document.querySelector('div[data-testid="primaryColumn"]'))
+        ? findComposerRoot(bt)
         : document.querySelector('div[data-testid="primaryColumn"]');
       if (!root) return;
 
@@ -1200,7 +1265,7 @@
 
     if (e.type === 'click') {
       const bt   = e.currentTarget;
-      const root = bt.closest('div[role="dialog"]') || bt.closest('div[data-testid="primaryColumn"]');
+      const root = findComposerRoot(bt);
       const any  = root?.querySelector('.cross-bsky-cb')?.checked ||
                    root?.querySelector('.cross-mast-cb')?.checked ||
                    root?.querySelector('.cross-threads-cb')?.checked;
@@ -1223,6 +1288,13 @@
   // 引用を取りやめて入力欄の引用プレビューを消した場合に、古いURLが無関係な投稿へ付かないよう
   // 入力欄(dialog)内に引用元の目印が今も表示されているか確認してから返す
   const getQuotedTweetUrl = (root) => {
+    // 新UI: 引用の入力欄は URL に quote_tweet_id が付く（入力欄を閉じれば消える）
+    const qid = new URLSearchParams(location.search).get('quote_tweet_id');
+    if (qid && /^\d+$/.test(qid) && root?.getAttribute?.('role') === 'dialog') {
+      _pendingQuoteUrl = null;
+      _pendingQuoteMark = null;
+      return `https://x.com/i/status/${qid}`;
+    }
     if (!_pendingQuoteUrl) return null;
     const url  = _pendingQuoteUrl;
     const mark = _pendingQuoteMark;
@@ -1249,15 +1321,16 @@
     const target = e.target;
 
     // ① リツイートボタン押下 → 祖先の tweet コンテナから URL を取得
-    const rtBtn = target.closest('[data-testid="retweet"]');
+    const rtBtn = target.closest('[data-testid="retweet"]')
+               || target.closest('article button[aria-label*="リポスト"], article button[aria-label*="リツイート"], article button[aria-label*="epost"], article button[aria-label*="etweet"]');
     if (rtBtn) {
-      const tweetEl = rtBtn.closest('[data-testid="tweet"]');
+      const tweetEl = rtBtn.closest('[data-testid="tweet"]') || rtBtn.closest('article');
       if (tweetEl) {
         for (const a of tweetEl.querySelectorAll('a[href]')) {
           const m = (a.getAttribute('href') || '').match(/^\/([^\/]+)\/status\/(\d+)/);
           if (m) {
             _lastRetweetBtnTweetUrl = `https://x.com/${m[1]}/status/${m[2]}`;
-            const firstLine = (tweetEl.querySelector('[data-testid="tweetText"]')?.innerText || '')
+            const firstLine = ((tweetEl.querySelector('[data-testid="tweetText"]') || tweetEl.querySelector('[lang]'))?.innerText || '')
               .split('\n')[0].trim().slice(0, 20);
             _lastRetweetBtnMark = { handle: m[1], text: firstLine };
             console.log('[Crosspost] RTボタン: URL一時保存:', _lastRetweetBtnTweetUrl);
@@ -1291,9 +1364,18 @@
   //  返信モード判定（ダイアログ内のみ対象・ホーム画面では絶対に誤検知しない）
   // ----------------------------------------------------------------
   const isReplyMode = (toolbarEl) => {
-    // ダイアログ内にいない場合は返信モードではない
     const dialog = toolbarEl.closest('div[role="dialog"]');
-    if (!dialog) return false;
+    const getPlaceholder = (ta) =>
+      ta?.getAttribute('aria-placeholder') || ta?.getAttribute('placeholder') || ta?.getAttribute('aria-label') || '';
+
+    // ダイアログ外（ポスト詳細ページの返信欄など）はプレースホルダーだけで判定する
+    // （ホームの投稿欄を誤って返信と判定しないよう、返信用の文言に一致した時だけ返信扱い）
+    if (!dialog) {
+      const scope = toolbarEl.closest('form') || toolbarEl.closest('div[data-testid="primaryColumn"]');
+      const ph = getPlaceholder(getDraftEditor(scope));
+      return ['返信をポスト', '返信をツイート', 'Tweet your reply', 'Post your reply', '返信する']
+        .some(p => ph.includes(p));
+    }
 
     const root = dialog;
 
@@ -1308,13 +1390,17 @@
     ];
     const POST_PLACEHOLDERS = [
       'いまどうしてる？',
+      'いまどうしてる?',
       '今どうしてる？',
+      '今どうしてる?',
+      'コメントを追加',       // 引用の入力欄
+      'Add a comment',
       "What's happening?",
       "What's on your mind?",
     ];
-    const textarea = root.querySelector('[data-testid="tweetTextarea_0"]');
+    const textarea = getDraftEditor(root);
     if (textarea) {
-      const placeholder = textarea.getAttribute('aria-placeholder') || '';
+      const placeholder = textarea.getAttribute('aria-placeholder') || textarea.getAttribute('placeholder') || textarea.getAttribute('aria-label') || '';
       if (REPLY_PLACEHOLDERS.some(p => placeholder.includes(p))) return true;
       if (POST_PLACEHOLDERS.some(p => placeholder.includes(p))) return false;
     }
@@ -1327,6 +1413,8 @@
                           || !!root.querySelector('[data-testid="tweet"]');
       if (hasReplyTarget) return true;
     }
+    // 新UI: ダイアログ内に返信先ポスト(article)があれば返信
+    if (root.querySelector('article')) return true;
 
     return false;
   };
@@ -1335,13 +1423,14 @@
   //  DOM セットアップ
   // ----------------------------------------------------------------
   const setup = () => {
-    document.querySelectorAll('[data-testid*="tweetButton"]:not(.cross-btn-bound)').forEach(bt => {
+    findPostButtons().filter(bt => !bt.classList.contains('cross-btn-bound')).forEach(bt => {
       bt.classList.add('cross-btn-bound');
       bt.addEventListener('click', handleAction, true);
     });
 
-    document.querySelectorAll(POST_TOOLBAR_SELECTOR).forEach(tb => {
-      tb.classList.add('cross-injected');
+    // formMode=true: 新UI（<form> の末尾にチェックボックス行を追加）
+    const injectBar = (tb, formMode) => {
+      if (!formMode) tb.classList.add('cross-injected');
 
       // ツールバー直下に独立した行を挿入（案A）
       const bar = document.createElement('div');
@@ -1413,9 +1502,20 @@
       // 全サービスが非表示なら bar 自体を隠す
       if (bar.children.length === 0) return;
 
-      // toolBar div の直後に挿入
-      tb.parentNode.insertBefore(bar, tb.nextSibling);
-      console.debug('[Crosspost] checkboxes injected ✓');
+      if (formMode) tb.appendChild(bar);                       // 新UI: フォーム末尾
+      else tb.parentNode.insertBefore(bar, tb.nextSibling);    // 旧UI: toolBar div の直後
+      console.debug('[Crosspost] checkboxes injected ✓' + (formMode ? ' (new UI)' : ''));
+    };
+
+    // 旧UI
+    document.querySelectorAll(POST_TOOLBAR_SELECTOR).forEach(tb => injectBar(tb, false));
+
+    // 新UI: 投稿ボタンを持つフォームごとに1つだけ追加（再描画で消えたら付け直す）
+    findPostButtons().forEach(bt => {
+      const form = bt.closest('form');
+      if (!form || !form.querySelector('textarea')) return;
+      if (form.querySelector(':scope > .cross-bar')) return;
+      injectBar(form, true);
     });
   };
 
@@ -1424,6 +1524,6 @@
   observer.observe(document.body, { childList: true, subtree: true });
   setup();
 
-  console.log('[Crosspost] v0.27.9 loaded ✓');
+  console.log('[Crosspost] v0.28.2 loaded ✓');
 
 })();
