@@ -89,6 +89,7 @@ All three platforms are posted in **parallel** for maximum speed.
 | Result | Behavior |
 |--------|----------|
 | All success | Checkboxes reset to default settings |
+| Twitter-only post (all OFF) | Checkboxes reset to default settings (reply boxes are not reset) |
 | Partial failure | Failed platforms stay checked (easy retry), succeeded platforms unchecked |
 
 ---
@@ -103,6 +104,8 @@ All three platforms are posted in **parallel** for maximum speed.
 
 | Version | Changes |
 |---------|---------|
+| v0.28.4 | Fix: the v0.28.3 reset never ran (with all checkboxes OFF the click bypasses the crosspost code). The checkboxes are now restored to defaults right at the click/Ctrl+Enter (reply boxes excluded). |
+| v0.28.3 | Fix: after a Twitter-only post (all checkboxes OFF), the checkboxes now return to the default settings (reply boxes excluded). |
 | v0.28.2 | Reply composers shown inline on a post's page (new UI) now start with the crosspost checkboxes OFF, like the reply dialog (detected by the reply placeholder). |
 | v0.28.1 | Fix: after crossposting, the checkbox was restored but its pill color was not updated (now fires a change event). |
 | v0.28.0 | Support the redesigned Twitter/X UI (Dec 2026: data-testid removed; composer is now a <form> + <textarea>) while keeping the old UI working. New DOM adapter layer for post button, composer root, text, images, link card, reply mode and quote tweets (quote_tweet_id in URL). |

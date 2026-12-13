@@ -1105,12 +1105,6 @@
 
       // チェックボックスのリセット
       const succeededPlatforms = new Set(success.map(r => r.platform));
-      // checked を変えるだけだと見た目（ピルの色）が更新されないため、change も発火する
-      const setChecked = (cb, v) => {
-        if (!cb) return;
-        cb.checked = !!v;
-        cb.dispatchEvent(new Event('change'));
-      };
       if (failed.length === 0) {
         setChecked(bCb, settings.bsky_crosspost_checked);
         setChecked(mCb, settings.mastodon_crosspost_checked);
@@ -1206,6 +1200,27 @@
   // ----------------------------------------------------------------
   //  イベントハンドラー
   // ----------------------------------------------------------------
+  // checked を変えるだけだと見た目（ピルの色）が更新されないため、change も発火する
+  const setChecked = (cb, v) => {
+    if (!cb) return;
+    cb.checked = !!v;
+    cb.dispatchEvent(new Event('change'));
+  };
+
+  // Twitter だけの投稿（チェックが全部オフ）の後、チェックを初期設定に戻す
+  // ※ 全部オフのときは execCrosspost を通らず Twitter にそのまま任せるため、ここで戻す
+  // ※ 返信欄は最初からオフが正しいので対象外
+  const resetChecksAfterPlainPost = (root) => {
+    setTimeout(async () => {
+      try { await loadSettings(); } catch (e) { /* 既存の settings を使う */ }
+      const bar = root?.querySelector('.cross-bar');
+      if (!bar || isReplyMode(bar)) return;
+      setChecked(root.querySelector('.cross-bsky-cb'),    settings.bsky_crosspost_checked);
+      setChecked(root.querySelector('.cross-mast-cb'),    settings.mastodon_crosspost_checked);
+      setChecked(root.querySelector('.cross-threads-cb'), settings.threads_crosspost_checked);
+    }, 500);
+  };
+
   const handleAction = (e) => {
     if (e.detail === 999) return;
 
@@ -1217,6 +1232,7 @@
                      root?.querySelector('.cross-mast-cb')?.checked ||
                      root?.querySelector('.cross-threads-cb')?.checked;
         if (any) { e.preventDefault(); e.stopImmediatePropagation(); execCrosspost(root, bt); }
+        else if (root) resetChecksAfterPlainPost(root);
       }
       return;
     }
@@ -1270,6 +1286,7 @@
                    root?.querySelector('.cross-mast-cb')?.checked ||
                    root?.querySelector('.cross-threads-cb')?.checked;
       if (any) { e.preventDefault(); e.stopImmediatePropagation(); execCrosspost(root, bt); }
+      else if (root) resetChecksAfterPlainPost(root);
     }
   };
 
@@ -1524,6 +1541,6 @@
   observer.observe(document.body, { childList: true, subtree: true });
   setup();
 
-  console.log('[Crosspost] v0.28.2 loaded ✓');
+  console.log('[Crosspost] v0.28.4 loaded ✓');
 
 })();
