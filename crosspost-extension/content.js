@@ -522,6 +522,20 @@
     return Promise.all(images.map(async (img, i) => {
       let blob = await fetch(img.src).then(r => r.blob());
       blob = await compressForBsky(blob);
+
+      // 実際にアップロードする画像の縦横を測る（Bluesky に aspectRatio を伝えないと、
+      // 横長・縦長の画像が正方形の枠に収められて上下/左右に帯が出る）
+      let aspectRatio;
+      try {
+        const bmp = await createImageBitmap(blob);
+        if (bmp.width > 0 && bmp.height > 0) aspectRatio = { width: bmp.width, height: bmp.height };
+        bmp.close?.();
+      } catch (e) {
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          aspectRatio = { width: img.naturalWidth, height: img.naturalHeight };
+        }
+      }
+
       const b64 = await blobToBase64(blob);
       const upResp = await bgFetch({
         url:     'https://bsky.social/xrpc/com.atproto.repo.uploadBlob',
@@ -537,8 +551,8 @@
       if (!blobRef || !cid) {
         throw new Error(`画像[${i + 1}] uploadBlob 失敗: ${JSON.stringify(upResp.data)}`);
       }
-      console.log(`[Crosspost] 画像[${i + 1}] CID: ${cid}`);
-      return { blobRef, cid };
+      console.log(`[Crosspost] 画像[${i + 1}] CID: ${cid}`, aspectRatio ? `${aspectRatio.width}x${aspectRatio.height}` : '(縦横不明)');
+      return { blobRef, cid, aspectRatio };
     }));
   }
 
@@ -547,10 +561,14 @@
   //  すでに upload 済みの blobRef 配列を受け取り createRecord を実行する
   //  成功時は { uri, cid } を返す（将来のログ追加に備えた入り口確保）
   // ----------------------------------------------------------------
-  async function createBskyImageRecord(text, blobRefs, auth) {
+  async function createBskyImageRecord(text, uploaded, auth) {
     const embed = {
       $type: 'app.bsky.embed.images',
-      images: blobRefs.map(b => ({ image: b, alt: '' })),
+      images: uploaded.map(u => ({
+        image: u.blobRef,
+        alt: '',
+        ...(u.aspectRatio ? { aspectRatio: u.aspectRatio } : {}),
+      })),
     };
     const postResp = await bgFetch({
       url: 'https://bsky.social/xrpc/com.atproto.repo.createRecord',
@@ -680,7 +698,7 @@
 
     // Bsky record 作成 と Threads 投稿 を並列実行
     const [bskyRes, threadsRes] = await Promise.allSettled([
-      createBskyImageRecord(text, uploaded.map(u => u.blobRef), auth),
+      createBskyImageRecord(text, uploaded, auth),
       publishThreadsWithImageUrls(text, cdnUrls),
     ]);
 
@@ -891,7 +909,7 @@
 
     if (images.length > 0) {
       const uploaded = await uploadImagesToBsky(images, auth);
-      await createBskyImageRecord(text, uploaded.map(u => u.blobRef), auth);
+      await createBskyImageRecord(text, uploaded, auth);
       return;
     }
 
@@ -1541,6 +1559,6 @@
   observer.observe(document.body, { childList: true, subtree: true });
   setup();
 
-  console.log('[Crosspost] v0.28.4 loaded ✓');
+  console.log('[Crosspost] v0.28.5 loaded ✓');
 
 })();

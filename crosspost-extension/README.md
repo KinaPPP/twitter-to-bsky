@@ -104,6 +104,7 @@ All three platforms are posted in **parallel** for maximum speed.
 
 | Version | Changes |
 |---------|---------|
+| v0.28.5 | Fix: images posted to Bluesky showed gray bars above/below (or beside) because no aspectRatio was sent. The width/height of the uploaded image is now measured and sent. |
 | v0.28.4 | Fix: the v0.28.3 reset never ran (with all checkboxes OFF the click bypasses the crosspost code). The checkboxes are now restored to defaults right at the click/Ctrl+Enter (reply boxes excluded). |
 | v0.28.3 | Fix: after a Twitter-only post (all checkboxes OFF), the checkboxes now return to the default settings (reply boxes excluded). |
 | v0.28.2 | Reply composers shown inline on a post's page (new UI) now start with the crosspost checkboxes OFF, like the reply dialog (detected by the reply placeholder). |
